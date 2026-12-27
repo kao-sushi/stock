@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>KAŌ Stock</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="KAŌ Stock">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0c0c0c">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="icone.png">
+<link rel="icon" href="icone.png">
+<style>
+:root{--noir:#0c0c0c;--carte:#1a1a1b;--trait:#2e2e30;--gris:#b0b0b5;--rose:#e08fb0;--bleu:#9cc0dd;--vert:#9db68f;--jaune:#edcb74}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--noir);color:#fff;font:17px/1.35 -apple-system,"SF Pro Text",Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{display:flex;flex-direction:column;overflow:hidden;user-select:none;-webkit-user-select:none}
+header{display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top) + 10px) 18px 10px}
+header img{width:46px;height:46px;border-radius:50%}
+h1{font-size:23px;margin:0;letter-spacing:-.3px}
+#sous{color:var(--gris);font-size:14px}
+main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 16px 24px}
+.carte{background:var(--carte);border-radius:18px;padding:14px 16px;margin-bottom:10px}
+.ligne{display:flex;align-items:center;gap:10px}
+.ligne+.ligne{margin-top:12px;padding-top:12px;border-top:1px solid var(--trait)}
+.nom{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.nom small{display:block;font-weight:400;color:var(--gris);font-size:14px;margin-top:2px}
+.bas{color:var(--rose)!important}.cours{color:var(--bleu)!important}
+.pas{display:flex;align-items:center;gap:6px}
+.pas button{width:46px;height:46px;border-radius:50%;border:0;background:var(--trait);color:#fff;font-size:25px;line-height:1;padding:0}
+.pas button:active{background:#4a4a4d}
+.pas input{width:62px;height:46px;border:0;border-radius:12px;background:transparent;color:#fff;text-align:center;font-size:21px;font-weight:700;font-family:inherit;-webkit-user-select:text;user-select:text}
+.pas input:focus{outline:2px solid var(--bleu)}
+.plein input{color:var(--jaune)}
+h2{font-size:19px;margin:0 0 12px}
+.gros{display:block;width:100%;border:0;border-radius:16px;padding:16px;font-weight:700;font-size:18px;line-height:1.2;font-family:inherit;text-align:center;text-decoration:none;color:var(--noir);background:var(--vert);margin-top:14px}
+.gros.rose{background:var(--rose)}.gros.bleu{background:var(--bleu)}.gros.sombre{background:var(--trait);color:#fff}
+.gros:disabled{opacity:.35}
+.lien{background:none;border:0;color:var(--gris);font:inherit;font-size:15px;text-decoration:underline;padding:12px;display:block;margin:4px auto 0}
+.vide{text-align:center;color:var(--gris);padding:56px 24px}
+.vide b{display:block;color:#fff;font-size:20px;margin-bottom:6px}
+#valider{padding:0 16px 10px}#valider .gros{margin-top:8px}
+nav{display:flex;background:#141415;border-top:1px solid var(--trait);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border:0;color:var(--gris);font-weight:600;font-size:14px;line-height:20px;font-family:inherit;padding:13px 2px;white-space:nowrap;border-top:3px solid transparent}
+nav button[aria-selected=true]{color:#fff}
+nav button:nth-child(1)[aria-selected=true]{border-color:var(--jaune)}nav button:nth-child(2)[aria-selected=true]{border-color:var(--rose)}nav button:nth-child(3)[aria-selected=true]{border-color:var(--bleu)}
+.pastille{display:inline-block;background:var(--rose);color:var(--noir);border-radius:20px;padding:0 6px;font-size:12px;line-height:18px;margin-left:4px}
+#info{margin:0 16px 8px;padding:12px 14px;border-radius:14px;background:#2a2a2c;font-size:15px;display:flex;gap:12px;align-items:center;justify-content:space-between}
+#info.erreur{background:#4b2433}#info button{background:none;border:0;color:var(--jaune);font-weight:700;font-size:15px;font-family:inherit;padding:6px;white-space:nowrap}
+#info[hidden]{display:none}
+textarea{width:100%;min-height:90px;background:var(--carte);color:#fff;border:1px solid var(--trait);border-radius:14px;padding:12px;font-size:16px;font-family:inherit;-webkit-user-select:text;user-select:text}
+</style>
+</head>
+<body>
+<header><img src="icone.png" alt="KAŌ Sushi Lovers"><div><h1 id="titre"></h1><div id="sous"></div></div></header>
+<div id="info" role="status" hidden></div>
+<main id="page"></main>
+<div id="valider"></div>
+<nav role="tablist"></nav>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const nb = n => Number(n).toLocaleString('fr-FR');
+const lire = (k, d) => { try { return JSON.parse(localStorage.getItem('kao.' + k)) ?? d; } catch { return d; } };
+const garder = (k, v) => localStorage.setItem('kao.' + k, JSON.stringify(v));
+const nouvelId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+
+// Le lien de connexion contient « #deploiement.code » ; il reste dans l'adresse de l'icône.
+function connexion(texte) {
+  const m = String(texte).match(/#([\w-]{20,})\.([\w-]{16,})/);
+  if (m) garder('acces', { d: m[1], c: m[2] });
+  return !!m;
+}
+connexion(location.hash);
+
+let ong = 'journee', occupe = false;
+let donnees = lire('donnees', null);
+let saisie = lire('saisie', {});        // brouillon : consommation du jour
+let file = lire('file', []);            // journées en attente de réseau
+let qtes = {};                          // quantités modifiées dans les autres écrans
+let aConfirmer = lire('aConfirmer', null);  // commande ouverte dans WhatsApp
+let sansCommande = false;
+
+async function appeler(corps) {
+  const a = lire('acces');
+  const stop = new AbortController(), min = setTimeout(() => stop.abort(), 30000);
+  let r;
+  try {
+    r = await fetch('https://script.google.com/macros/s/' + a.d + '/exec',
+      { method: 'POST', body: JSON.stringify({ ...corps, cle: a.c }), signal: stop.signal });
+    r = await r.json();
+  } catch { const e = new Error('Pas de connexion.'); e.reseau = true; throw e; }
+  finally { clearTimeout(min); }
+  if (!r.ok) throw new Error(r.erreur || 'Erreur inconnue.');
+  donnees = r; garder('donnees', r);
+}
+
+function info(texte, erreur, bouton, action) {
+  const i = $('#info');
+  i.hidden = !texte; i.className = erreur ? 'erreur' : '';
+  i.innerHTML = '<span>' + esc(texte) + '</span>' + (bouton ? '<button>' + esc(bouton) + '</button>' : '');
+  if (bouton) i.querySelector('button').onclick = action;
+}
+
+async function faire(corps, reussite, annulable) {
+  if (occupe) return false;
+  occupe = true; dessiner(); info('Enregistrement…');
+  try {
+    await appeler(corps);
+    info(reussite, false, annulable ? 'Annuler' : '', () => faire({ action: 'annuler', id: corps.id }, 'Saisie annulée.'));
+    return true;
+  } catch (e) { info(e.message + ' Rien n’a été perdu, réessaie.', true); return false; }
+  finally { occupe = false; dessiner(); }
+}
+
+async function envoyerFile() {
+  while (file.length) {
+    try { await appeler(file[0]); }
+    catch (e) {
+      if (!e.reseau) info('Une journée n’a pas pu être enregistrée : ' + e.message, true, 'Supprimer', () => { file.shift(); garder('file', file); info(''); actualiser(); });
+      return false;
+    }
+    file.shift(); garder('file', file);
+  }
+  return true;
+}
+
+async function actualiser() {
+  if (!lire('acces') || occupe) return;
+  occupe = true;
+  try { if (await envoyerFile()) await appeler({ action: 'etat' }); }
+  catch (e) { info(e.reseau ? 'Hors connexion : tes saisies partiront plus tard.' : e.message, !e.reseau); }
+  occupe = false; dessiner();
+}
+
+const article = code => donnees.articles.find(a => a.code === code);
+const enAttente = code => file.reduce((t, j) => t + j.lignes.filter(l => l.code === code).reduce((s, l) => s + l.qte, 0), 0);
+const aCommander = () => donnees.articles.filter(a => a.etat === 'À commander');
+
+function pas(cle, valeur, nom) {
+  return `<div class="pas ${valeur ? 'plein' : ''}" data-cle="${esc(cle)}"><button data-pas="-1" aria-label="Moins, ${esc(nom)}">−</button>
+  <input inputmode="numeric" maxlength="6" value="${valeur}" aria-label="Quantité, ${esc(nom)}"><button data-pas="1" aria-label="Plus, ${esc(nom)}">+</button></div>`;
+}
+
+function ligneArticle(a, cle, valeur) {
+  const stock = a.stock - enAttente(a.code);
+  const detail = `<small class="${a.enCommande ? 'cours' : stock <= a.seuil ? 'bas' : ''}">Reste ${nb(stock)} ${esc(a.unite)}${a.enCommande ? ' · en commande' : stock <= a.seuil ? ' · à commander' : ''}</small>`;
+  return `<div class="carte ligne"><div class="nom">${esc(a.nom)}${detail}</div>${pas(cle, valeur, a.nom)}</div>`;
+}
+
+const vues = {
+  journee() {
+    $('#titre').textContent = 'Ma journée';
+    $('#sous').textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    const n = Object.values(saisie).filter(Boolean).length;
+    $('#valider').innerHTML = `<button class="gros" id="ok" ${n && !occupe ? '' : 'disabled'}>${n ? 'Valider ma journée (' + n + ')' : 'Note ce que tu as utilisé'}</button>`;
+    $('#ok').onclick = validerJournee;
+    return donnees.articles.map(a => ligneArticle(a, 'j:' + a.code, saisie[a.code] || 0)).join('') || vide('Aucun article', 'Ajoute-les dans le tableur.');
+  },
+  commander() {
+    $('#titre').textContent = 'À commander'; $('#sous').textContent = 'Articles passés sous leur seuil';
+    if (aConfirmer) return `<div class="carte"><h2>Commande envoyée à ${esc(aConfirmer.fournisseur)} ?</h2>
+      ${aConfirmer.lignes.map(l => `<div class="ligne"><div class="nom">${esc(l.nom)}</div>${nb(l.qte)}</div>`).join('')}
+      <button class="gros" id="oui" ${occupe ? 'disabled' : ''}>Oui, elle est envoyée</button><button class="gros sombre" id="non">Non, pas encore</button></div>`;
+    const groupes = {};
+    aCommander().forEach(a => (groupes[a.fournisseur] ??= []).push(a));
+    return Object.entries(groupes).map(([f, l], i) => `<div class="carte"><h2>${esc(f || 'Sans fournisseur')}</h2>
+      ${l.map(a => { const q = qtes['c:' + a.code] ?? a.qte; return `<div class="ligne"><div class="nom">${esc(a.nom)}<small class="bas">Reste ${nb(a.stock)}${a.carton ? ' · carton de ' + nb(a.carton) : ''}</small></div>${pas('c:' + a.code, q, a.nom)}</div>`; }).join('')}
+      <button class="gros rose" data-wa="${i}">Commander sur WhatsApp</button></div>`).join('')
+      || vide('Tout va bien', 'Aucun article n’est sous son seuil.');
+  },
+  livraison() {
+    $('#titre').textContent = 'Livraison reçue'; $('#sous').textContent = 'Corrige les quantités si besoin';
+    if (sansCommande) {
+      $('#valider').innerHTML = `<button class="gros bleu" id="ajout" ${occupe ? 'disabled' : ''}>Ajouter au stock</button><button class="lien" id="retour">Retour</button>`;
+      return donnees.articles.map(a => ligneArticle(a, 's:' + a.code, qtes['s:' + a.code] || 0)).join('');
+    }
+    return (donnees.commandes.map(c => `<div class="carte"><h2>${esc(c.fournisseur || 'Sans fournisseur')}</h2><div id="sous">Commandé le ${new Date(c.date).toLocaleDateString('fr-FR')}</div>
+      ${c.lignes.map(l => `<div class="ligne" style="margin-top:12px"><div class="nom">${esc(l.nom)}</div>${pas('l:' + c.numero + ':' + l.code, qtes['l:' + c.numero + ':' + l.code] ?? l.qte, l.nom)}</div>`).join('')}
+      <button class="gros bleu" data-recu="${esc(c.numero)}" ${occupe ? 'disabled' : ''}>Livraison reçue</button><button class="lien" data-annule="${esc(c.numero)}">Annuler cette commande</button></div>`).join('')
+      || vide('Aucune livraison attendue', '')) + '<button class="lien" id="sans">Ajouter du stock sans commande</button>';
+  }
+};
+const vide = (t, s) => `<div class="vide"><b>${t}</b>${s}</div>`;
+
+function dessiner() {
+  const page = $('#page'), haut = page.scrollTop;
+  $('#valider').innerHTML = '';
+  if (!lire('acces')) {
+    $('#titre').textContent = 'KAŌ Stock'; $('#sous').textContent = 'Première connexion'; $('nav').innerHTML = '';
+    page.innerHTML = '<p>Colle ici ton lien de connexion.</p><textarea id="lien" aria-label="Lien de connexion"></textarea><button class="gros" id="co">Me connecter</button>';
+    $('#co').onclick = () => connexion($('#lien').value) ? (info(''), dessiner(), actualiser()) : info('Ce lien n’est pas complet.', true);
+    return;
+  }
+  if (!donnees) { $('#titre').textContent = 'KAŌ Stock'; page.innerHTML = vide('Chargement…', ''); return; }
+  page.innerHTML = vues[ong]();
+  page.scrollTop = haut;
+  const n = aCommander().length;
+  $('nav').innerHTML = [['journee', 'Ma journée', 0], ['commander', 'À commander', n], ['livraison', 'Livraison', 0]]
+    .map(([k, t, p]) => `<button role="tab" data-ong="${k}" aria-selected="${ong === k}">${t}${p ? `<span class="pastille">${p}</span>` : ''}</button>`).join('');
+}
+
+function noter(cle, v) {
+  v = Math.max(0, Math.min(100000, Math.floor(Number(v)) || 0));
+  if (cle.startsWith('j:')) { const c = cle.slice(2); if (v) saisie[c] = v; else delete saisie[c]; garder('saisie', saisie); }
+  else qtes[cle] = v;
+}
+
+async function validerJournee() {
+  const l = Object.entries(saisie).filter(([c, q]) => q && article(c)).map(([code, qte]) => ({ code, qte }));
+  if (!l.length || occupe) return;
+  const j = { action: 'journee', id: nouvelId(), date: new Date().toISOString(), lignes: l };
+  file.push(j); garder('file', file); saisie = {}; garder('saisie', saisie);
+  occupe = true; info('Enregistrement…'); dessiner();
+  const ok = await envoyerFile();
+  occupe = false; dessiner();
+  if (ok) {
+    const n = aCommander().length;
+    info(n ? 'C’est noté. ' + n + (n > 1 ? ' articles à commander.' : ' article à commander.') : 'C’est noté, bonne soirée !', false, 'Annuler',
+      () => faire({ action: 'annuler', id: j.id }, 'Journée annulée.').then(r => { if (r) { l.forEach(x => saisie[x.code] = x.qte); garder('saisie', saisie); dessiner(); } }));
+  } else if (navigator.onLine === false || $('#info').className !== 'erreur') info('Pas de connexion : ta journée est gardée et partira toute seule.');
+}
+
+function lienWhatsApp(f, l) {
+  const four = donnees.fournisseurs.find(x => x.nom === f) || {};
+  const texte = (four.message || 'Bonjour, je souhaite commander :') + '\n' + l.map(x => {
+    const a = article(x.code), c = a.carton && x.qte % a.carton === 0 ? x.qte / a.carton : 0;
+    return '- ' + nb(x.qte).replace(/\s/g, ' ') + ' ' + a.nom + (a.ref ? ' (réf. ' + a.ref + ')' : '') + (c ? ', soit ' + c + (c > 1 ? ' cartons' : ' carton') : '');
+  }).join('\n') + '\nMerci !';
+  return 'https://wa.me/' + (four.tel || '') + '?text=' + encodeURIComponent(texte);
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.pas) {
+    const p = b.parentElement, i = p.querySelector('input');
+    noter(p.dataset.cle, Number(i.value) + Number(b.dataset.pas)); dessiner();
+  } else if (b.dataset.ong) { ong = b.dataset.ong; sansCommande = false; info(''); dessiner(); $('#page').scrollTop = 0; }
+  else if (b.dataset.wa) {
+    const f = [...new Set(aCommander().map(a => a.fournisseur))][b.dataset.wa];
+    const l = aCommander().filter(a => a.fournisseur === f).map(a => ({ code: a.code, nom: a.nom, qte: qtes['c:' + a.code] ?? a.qte })).filter(x => x.qte);
+    if (!l.length) return info('Indique au moins une quantité.', true);
+    aConfirmer = { id: nouvelId(), fournisseur: f, lignes: l }; garder('aConfirmer', aConfirmer);
+    const url = lienWhatsApp(f, l);
+    dessiner(); window.open(url, '_blank');
+  } else if (b.id === 'non') { aConfirmer = null; garder('aConfirmer', null); dessiner(); }
+  else if (b.id === 'oui') faire({ action: 'commande', ...aConfirmer }, 'Commande notée. Pense à enregistrer la livraison.').then(ok => { if (ok) { aConfirmer = null; garder('aConfirmer', null); qtes = {}; dessiner(); } });
+  else if (b.dataset.recu) {
+    const c = donnees.commandes.find(x => x.numero === b.dataset.recu);
+    const l = c.lignes.map(x => ({ code: x.code, qte: qtes['l:' + c.numero + ':' + x.code] ?? x.qte })).filter(x => x.qte);
+    c.id ??= nouvelId();
+    faire({ action: 'livraison', id: c.id, numero: c.numero, lignes: l }, 'Livraison ajoutée au stock.', true);
+  } else if (b.dataset.annule) {
+    if (b.dataset.sur) faire({ action: 'annulerCommande', numero: b.dataset.annule }, 'Commande annulée.');
+    else { b.dataset.sur = 1; b.textContent = 'Appuie encore pour confirmer'; }
+  } else if (b.id === 'sans') { sansCommande = nouvelId(); dessiner(); }
+  else if (b.id === 'retour') { sansCommande = false; dessiner(); }
+  else if (b.id === 'ajout') {
+    const l = donnees.articles.map(a => ({ code: a.code, qte: qtes['s:' + a.code] || 0 })).filter(x => x.qte);
+    if (!l.length) return info('Indique au moins une quantité.', true);
+    faire({ action: 'livraison', id: sansCommande, lignes: l }, 'Stock mis à jour.', true).then(ok => { if (ok) { sansCommande = false; qtes = {}; dessiner(); } });
+  }
+});
+document.addEventListener('focusin', e => { if (e.target.closest('.pas')) e.target.select(); });
+document.addEventListener('change', e => { const p = e.target.closest('.pas'); if (p) { noter(p.dataset.cle, e.target.value.replace(/\D/g, '')); setTimeout(dessiner, 150); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) actualiser(); });
+addEventListener('online', actualiser);
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+dessiner(); actualiser();
+</script>
+</body>
+</html>
