@@ -1,5 +1,5 @@
 // Garde l'appli sur le téléphone pour qu'elle s'ouvre même sans réseau.
-const CACHE = 'kao-stock-1', FICHIERS = ['./', 'icone.png'];
+const CACHE = 'kao-stock-2', FICHIERS = ['./', 'icone.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

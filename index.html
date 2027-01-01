@@ -48,13 +48,24 @@ h2{font-size:19px;margin:0 0 12px}
 .vide b{display:block;color:#fff;font-size:20px;margin-bottom:6px}
 #valider{padding:0 16px 10px}#valider .gros{margin-top:8px}
 nav{display:flex;background:#141415;border-top:1px solid var(--trait);padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;background:none;border:0;color:var(--gris);font-weight:600;font-size:14px;line-height:20px;font-family:inherit;padding:13px 2px;white-space:nowrap;border-top:3px solid transparent}
+nav button{flex:1;background:none;border:0;color:var(--gris);font-weight:600;font-size:13px;line-height:17px;font-family:inherit;padding:8px 4px;min-height:54px;border-top:3px solid transparent}
 nav button[aria-selected=true]{color:#fff}
-nav button:nth-child(1)[aria-selected=true]{border-color:var(--jaune)}nav button:nth-child(2)[aria-selected=true]{border-color:var(--rose)}nav button:nth-child(3)[aria-selected=true]{border-color:var(--bleu)}
+nav button:nth-child(1)[aria-selected=true]{border-color:var(--jaune)}nav button:nth-child(2)[aria-selected=true]{border-color:var(--rose)}nav button:nth-child(3)[aria-selected=true]{border-color:var(--bleu)}nav button:nth-child(4)[aria-selected=true]{border-color:var(--vert)}
 .pastille{display:inline-block;background:var(--rose);color:var(--noir);border-radius:20px;padding:0 6px;font-size:12px;line-height:18px;margin-left:4px}
 #info{margin:0 16px 8px;padding:12px 14px;border-radius:14px;background:#2a2a2c;font-size:15px;display:flex;gap:12px;align-items:center;justify-content:space-between}
 #info.erreur{background:#4b2433}#info button{background:none;border:0;color:var(--jaune);font-weight:700;font-size:15px;font-family:inherit;padding:6px;white-space:nowrap}
 #info[hidden]{display:none}
+.rayon{font-size:15px;color:var(--gris);margin:18px 4px 8px}
+.course{display:flex;align-items:center;padding:0;gap:0}
+.coche{flex:1;min-width:0;display:flex;align-items:center;gap:14px;background:none;border:0;color:#fff;font:inherit;text-align:left;padding:13px 0 13px 16px}
+.coche i{flex:none;width:30px;height:30px;border-radius:50%;border:2px solid #77777d;display:grid;place-items:center;font-style:normal;font-weight:700;color:var(--noir)}
+.coche[aria-checked=true] i{background:var(--vert);border-color:var(--vert)}
+.coche[aria-checked=true] .nom{color:var(--gris);text-decoration:line-through}
+.editer{flex:none;background:none;border:0;color:var(--gris);font-size:24px;width:54px;min-height:54px;font-family:inherit}
+.total{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.total b{font-size:22px;color:var(--jaune);white-space:nowrap}
+.total small{color:var(--gris);font-size:14px}
+label{display:block;color:var(--gris);font-size:15px;margin-bottom:12px}
+label input{display:block;width:100%;margin-top:5px;background:#262628;color:#fff;border:1px solid #55555a;border-radius:12px;padding:12px;font-size:17px;font-family:inherit;-webkit-user-select:text;user-select:text}
 textarea{width:100%;min-height:90px;background:var(--carte);color:#fff;border:1px solid var(--trait);border-radius:14px;padding:12px;font-size:16px;font-family:inherit;-webkit-user-select:text;user-select:text}
 </style>
 </head>
@@ -89,10 +100,13 @@ let file = lire('file', []);            // journées en attente de réseau
 let qtes = {};                          // quantités modifiées dans les autres écrans
 let aConfirmer = lire('aConfirmer', null);  // commande ouverte dans WhatsApp
 let sansCommande = false;
+let coches = lire('coches', {});        // courses cochées pas encore enregistrées
+let form = null;                        // article de la liste de courses en cours d'ajout ou de modification
+let numero = 0, recu = 0;               // ordre des réponses : une ancienne ne remplace pas une récente
 let cat = 'fourniture';                 // liste affichée : fournitures ou ingrédients
 
 async function appeler(corps) {
-  const a = lire('acces');
+  const a = lire('acces'), n = ++numero;
   const stop = new AbortController(), min = setTimeout(() => stop.abort(), 30000);
   let r;
   try {
@@ -102,7 +116,7 @@ async function appeler(corps) {
   } catch { const e = new Error('Pas de connexion.'); e.reseau = true; throw e; }
   finally { clearTimeout(min); }
   if (!r.ok) throw new Error(r.erreur || 'Erreur inconnue.');
-  donnees = r; garder('donnees', r);
+  if (n > recu) { recu = n; donnees = r; garder('donnees', r); }
 }
 
 function info(texte, erreur, bouton, action) {
@@ -138,10 +152,35 @@ async function envoyerFile() {
 async function actualiser() {
   if (!lire('acces') || occupe) return;
   occupe = true;
-  try { if (await envoyerFile()) await appeler({ action: 'etat' }); }
+  try { if (await envoyerFile()) { await envoyerCoches(); await appeler({ action: 'etat' }); } }
   catch (e) { info(e.reseau ? 'Hors connexion : tes saisies partiront plus tard.' : e.message, !e.reseau); }
-  occupe = false; if (!auClavier()) dessiner();
+  occupe = false; if (!auClavier() && !form) dessiner();
 }
+
+// Deux téléphones se partagent l'appli : on relit le tableur de temps en temps, sans gêner la saisie.
+async function relire() {
+  if (document.hidden || occupe || envoi || file.length || !donnees || !lire('acces')) return;
+  const avant = JSON.stringify(donnees);
+  try { await envoyerCoches(); await appeler({ action: 'etat' }); } catch { return; }
+  if (JSON.stringify(donnees) !== avant && !occupe && !auClavier() && !form) dessiner();
+}
+
+// Les coches s'affichent tout de suite et partent dès qu'il y a du réseau (utile au magasin).
+let envoi = false;
+async function envoyerCoches() {
+  if (envoi) return;
+  envoi = true;
+  try {
+    while (Object.keys(coches).length) {
+      const partis = { ...coches };
+      await appeler({ action: 'cocher', coches: Object.entries(partis).map(([nom, achete]) => ({ nom, achete, ligne: donnees?.courses?.find(c => c.nom === nom)?.ligne })) });
+      for (const k in partis) if (coches[k] === partis[k]) delete coches[k];
+      garder('coches', coches);
+    }
+  } finally { envoi = false; }
+}
+const estAchete = c => coches[c.nom] ?? c.achete;
+const dh = n => n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' DH';
 
 const article = code => donnees.articles.find(a => a.code === code);
 const deLaListe = () => donnees.articles.filter(a => (a.cat || 'fourniture') === cat);
@@ -209,6 +248,31 @@ const vues = {
       ${c.lignes.map(l => `<div class="ligne" style="margin-top:12px"><div class="nom">${esc(l.nom)}</div>${pas('l:' + c.numero + ':' + l.code, qtes['l:' + c.numero + ':' + l.code] ?? l.qte, l.nom)}</div>`).join('')}
       <button class="gros bleu" data-recu="${esc(c.numero)}" ${occupe ? 'disabled' : ''}>Livraison reçue</button><button class="lien" data-annule="${esc(c.numero)}">Annuler cette commande</button></div>`).join('')
       || vide('Aucune livraison attendue', '')) + '<button class="lien" id="sans">Ajouter du stock sans commande</button>';
+  },
+  courses() {
+    $('#titre').textContent = 'Liste de courses';
+    const l = donnees.courses;
+    if (!l) { $('#sous').textContent = ''; return vide('Pas encore disponible', 'Le script du tableur doit être mis à jour.'); }
+    if (form) {
+      $('#sous').textContent = form.avant ? 'Modifier un article' : 'Ajouter un article';
+      return `<form class="carte" id="fiche"><label>Article<input name="nom" maxlength="80" value="${esc(form.nom)}" autocomplete="off"></label>
+        <label>Quantité<input name="qte" inputmode="decimal" maxlength="8" value="${afficher(form.qte || 1)}"></label>
+        <label>Unité (kg, paquets, pièces…)<input name="unite" maxlength="40" value="${esc(form.unite)}" autocomplete="off"></label>
+        <label>Prix par unité en DH (facultatif)<input name="prix" inputmode="decimal" maxlength="8" value="${form.prix ? afficher(form.prix) : ''}"></label>
+        <button class="gros" type="submit">${form.avant ? 'Enregistrer' : 'Ajouter à la liste'}</button>
+        ${form.avant ? '<button class="gros sombre" type="button" id="retirer">Retirer de la liste</button>' : ''}
+        <button class="lien" type="button" id="fermer">Retour</button></form>`;
+    }
+    const reste = l.filter(c => !estAchete(c)), sansPrix = reste.filter(c => !c.prix).length;
+    $('#sous').textContent = !l.length ? '' : reste.length ? reste.length + (reste.length > 1 ? ' articles' : ' article') + ' à acheter sur ' + l.length : 'Tout est acheté';
+    $('#valider').innerHTML = '<button class="gros" id="plus">Ajouter un article</button>';
+    let rayon = null;
+    return (l.length ? `<div class="carte total"><div>Reste à acheter${sansPrix ? `<br><small>${sansPrix} sans prix, non ${sansPrix > 1 ? 'comptés' : 'compté'}</small>` : ''}</div><b>${dh(reste.reduce((t, c) => t + c.qte * c.prix, 0))}</b></div>` : vide('La liste est vide', 'Ajoute ton premier article.'))
+      + l.map((c, i) => {
+        const titre = c.rayon !== rayon && c.rayon ? `<h2 class="rayon">${esc(c.rayon)}</h2>` : ''; rayon = c.rayon;
+        const detail = [c.qte ? nb(c.qte) + ' ' + c.unite : '', c.prix ? dh(c.qte * c.prix) : ''].filter(Boolean).join(' · ');
+        return titre + `<div class="carte course"><button class="coche" role="checkbox" aria-checked="${estAchete(c)}" data-coche="${i}"><i>${estAchete(c) ? '✓' : ''}</i><span class="nom">${esc(c.nom)}<small>${esc(detail)}</small>${c.note ? `<small>${esc(c.note)}</small>` : ''}</span></button><button class="editer" data-editer="${i}" aria-label="Modifier ${esc(c.nom)}">⋯</button></div>`;
+      }).join('') + (l.some(estAchete) ? '<button class="lien" id="neuve">Nouvelle liste (tout décocher)</button>' : '');
   }
 };
 const vide = (t, s) => `<div class="vide"><b>${t}</b>${s}</div>`;
@@ -226,7 +290,7 @@ function dessiner() {
   page.innerHTML = vues[ong]();
   page.scrollTop = haut;
   const n = aCommander().length;
-  $('nav').innerHTML = [['journee', 'Ma journée', 0], ['commander', 'À commander', n], ['livraison', 'Livraison', 0]]
+  $('nav').innerHTML = [['journee', 'Ma journée', 0], ['commander', 'À commander', n], ['livraison', 'Livraison', 0], ['courses', 'Liste de courses', 0]]
     .map(([k, t, p]) => `<button role="tab" data-ong="${k}" aria-selected="${ong === k}">${t}${p ? `<span class="pastille">${p}</span>` : ''}</button>`).join('');
 }
 
@@ -283,7 +347,19 @@ document.addEventListener('click', e => {
     const p = b.parentElement, i = p.querySelector('input');
     changer(p, chiffres(i) + Number(b.dataset.pas) * cran(article(p.dataset.cle.split(':').pop())), true);
   } else if (b.dataset.cat) { cat = b.dataset.cat; dessiner(); $('#page').scrollTop = 0; }
-  else if (b.dataset.ong) { ong = b.dataset.ong; sansCommande = false; info(''); dessiner(); $('#page').scrollTop = 0; }
+  else if (b.dataset.ong) { ong = b.dataset.ong; sansCommande = false; form = null; info(''); dessiner(); $('#page').scrollTop = 0; }
+  else if (b.dataset.coche) {
+    const c = donnees.courses[b.dataset.coche];
+    coches[c.nom] = !estAchete(c); garder('coches', coches); dessiner();
+    envoyerCoches().then(() => { if (!form && !auClavier()) dessiner(); }, e => info(e.reseau ? 'Pas de connexion : tes coches sont gardées et partiront toutes seules.' : e.message, !e.reseau));
+  } else if (b.dataset.editer) { const c = donnees.courses[b.dataset.editer]; form = { ...c, avant: c.nom }; info(''); dessiner(); $('#page').scrollTop = 0; }
+  else if (b.id === 'plus') { form = { nom: '', qte: 1, unite: '', prix: 0 }; info(''); dessiner(); $('#page').scrollTop = 0; $('#fiche input').focus(); }
+  else if (b.id === 'fermer') { form = null; info(''); dessiner(); }
+  else if (b.id === 'retirer' || b.id === 'neuve') {
+    if (!b.dataset.sur) { b.dataset.sur = 1; b.textContent = 'Appuie encore pour confirmer'; return; }
+    if (b.id === 'retirer') { const f = form; form = null; faire({ action: 'retirerCourse', nom: f.avant, ligne: f.ligne }, 'Article retiré.'); }
+    else if (!occupe) { coches = {}; garder('coches', coches); faire({ action: 'nouvelleListe' }, 'Nouvelle liste prête.'); }
+  }
   else if (b.dataset.wa) {
     const f = [...new Set(aCommander().map(a => a.fournisseur))][b.dataset.wa];
     const l = aCommander().filter(a => a.fournisseur === f).map(a => ({ code: a.code, nom: a.nom, qte: qtes['c:' + a.code] ?? a.qte })).filter(x => x.qte);
@@ -309,6 +385,14 @@ document.addEventListener('click', e => {
     faire({ action: 'livraison', id: sansCommande, lignes: l }, 'Stock mis à jour.', true).then(ok => { if (ok) { sansCommande = false; qtes = {}; dessiner(); } });
   }
 });
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  const v = Object.fromEntries(new FormData(e.target)), f = form;
+  form = { ...f, nom: v.nom.trim(), unite: v.unite.trim(), qte: chiffres({ value: v.qte }), prix: chiffres({ value: v.prix }) };
+  if (!form.nom) return info('Indique le nom de l’article.', true);
+  const { nom, unite, qte, prix, avant, ligne } = form;
+  faire({ action: 'course', nom, unite, qte, prix, avant, ligne }, avant ? 'Article modifié.' : 'Article ajouté.').then(ok => { if (ok) { form = null; dessiner(); } });
+});
 // Au clavier : on touche le chiffre, l'ancien est remplacé par ce qu'on tape.
 document.addEventListener('focusin', e => {
   const i = e.target; if (!i.closest('.pas input')) return;
@@ -320,6 +404,9 @@ document.addEventListener('focusout', e => { const p = e.target.closest('.pas in
 document.addEventListener('dblclick', e => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) actualiser(); });
 addEventListener('online', actualiser);
+setInterval(relire, 30000);
+// Sur Android, ce fichier permet d'installer l'appli. Sur iPhone il ferait perdre la connexion à l'icône.
+if (/Android/i.test(navigator.userAgent)) document.head.insertAdjacentHTML('beforeend', '<link rel="manifest" href="manifest.json">');
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 dessiner(); actualiser();
 </script>
