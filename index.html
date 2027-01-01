@@ -63,7 +63,7 @@ nav button:nth-child(1)[aria-selected=true]{border-color:var(--jaune)}nav button
 .coche[aria-checked=true] .nom{color:var(--gris);text-decoration:line-through}
 .outil{flex:none;background:none;border:0;color:var(--gris);padding:0;width:42px;height:56px;display:grid;place-items:center}
 .outil svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.poignee{touch-action:none;cursor:grab;margin-right:4px}.glisse{position:relative;z-index:2;background:#333336;box-shadow:0 8px 24px #000a}
+
 .total{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.total b{font-size:22px;color:var(--jaune);white-space:nowrap}
 .total small{color:var(--gris);font-size:14px}
 .propositions:empty{display:none}.propositions{margin:-4px 0 14px;border:1px solid #55555a;border-radius:12px;overflow:hidden}
@@ -108,8 +108,6 @@ let qtes = {};                          // quantités modifiées dans les autres
 let aConfirmer = lire('aConfirmer', null);  // commande ouverte dans WhatsApp
 let sansCommande = false;
 let coches = lire('coches', {});        // courses cochées pas encore enregistrées
-let ordre = lire('ordre', null);        // nouvel ordre des courses pas encore enregistré
-let glisse = null;                      // article en train d'être déplacé au doigt
 let form = null;                        // article de la liste de courses en cours d'ajout ou de modification
 let numero = 0, recu = 0;               // ordre des réponses : une ancienne ne remplace pas une récente
 let cat = 'fourniture';                 // liste affichée : fournitures ou ingrédients
@@ -163,7 +161,7 @@ async function actualiser() {
   occupe = true;
   try { if (await envoyerFile()) { await envoyerCoches(); await appeler({ action: 'etat' }); } }
   catch (e) { info(e.reseau ? 'Hors connexion : tes saisies partiront plus tard.' : e.message, !e.reseau); }
-  occupe = false; if (!auClavier() && !form && !glisse) dessiner();
+  occupe = false; if (!auClavier() && !form) dessiner();
 }
 
 // Deux téléphones se partagent l'appli : on relit le tableur de temps en temps, sans gêner la saisie.
@@ -171,7 +169,7 @@ async function relire() {
   if (document.hidden || occupe || envoi || file.length || !donnees || !lire('acces')) return;
   const avant = JSON.stringify(donnees);
   try { await envoyerCoches(); await appeler({ action: 'etat' }); } catch { return; }
-  if (JSON.stringify(donnees) !== avant && !occupe && !auClavier() && !form && !glisse) dessiner();
+  if (JSON.stringify(donnees) !== avant && !occupe && !auClavier() && !form) dessiner();
 }
 
 // Les coches s'affichent tout de suite et partent dès qu'il y a du réseau (utile au magasin).
@@ -180,33 +178,19 @@ async function envoyerCoches() {
   if (envoi) return;
   envoi = true;
   try {
-    while (Object.keys(coches).length || ordre) {
-      if (Object.keys(coches).length) {
-        const partis = { ...coches };
-        await appeler({ action: 'cocher', coches: Object.entries(partis).map(([nom, achete]) => ({ nom, achete, ligne: course(nom)?.ligne })) });
-        for (const k in partis) if (coches[k] === partis[k]) delete coches[k];
-        garder('coches', coches);
-      }
-      if (ordre) {
-        const parti = ordre;
-        try { await appeler({ action: 'ranger', noms: parti }); }
-        catch (e) { if (!e.reseau) { ordre = null; garder('ordre', null); } throw e; }
-        if (ordre === parti) { ordre = null; garder('ordre', null); }
-      }
+    while (Object.keys(coches).length) {
+      const partis = { ...coches };
+      await appeler({ action: 'cocher', coches: Object.entries(partis).map(([nom, achete]) => ({ nom, achete, ligne: course(nom)?.ligne })) });
+      for (const k in partis) if (coches[k] === partis[k]) delete coches[k];
+      garder('coches', coches);
     }
   } finally { envoi = false; }
 }
 function synchroniser() {
-  envoyerCoches().then(() => { if (!form && !auClavier() && !glisse) dessiner(); },
+  envoyerCoches().then(() => { if (!form && !auClavier()) dessiner(); },
     e => info(e.reseau ? 'Pas de connexion : ta liste est gardée et partira toute seule.' : e.message, !e.reseau));
 }
 const course = nom => donnees?.courses?.find(c => c.nom === nom);
-// Articles dans l'ordre choisi ; ceux ajoutés depuis passent devant.
-function rangees() {
-  const rang = c => { const i = ordre ? ordre.indexOf(c.nom) : 0; return i < 0 ? -1 : i; };
-  return [...donnees.courses].sort((a, b) => rang(a) - rang(b));
-}
-function classer(noms) { ordre = noms; garder('ordre', ordre); dessiner(); synchroniser(); }
 const simple = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/gi, 'oe').toLowerCase().trim();
 // Propose les articles connus : d'abord ceux qui commencent par le texte, puis ceux dont un mot commence ainsi.
 function proposer(texte) {
@@ -299,21 +283,19 @@ const vues = {
         ${form.avant ? '<button class="gros sombre" type="button" id="retirer">Retirer de la liste</button>' : ''}
         <button class="lien" type="button" id="fermer">Retour</button></form>`;
     }
-    const tous = rangees(), reste = tous.filter(c => !estAchete(c)), pris = tous.filter(estAchete);
+    const reste = l.filter(c => !estAchete(c)), pris = l.filter(estAchete);
     const total = reste.reduce((t, c) => t + c.qte * c.prix, 0), sans = reste.filter(c => !c.qte || !c.prix).length;
     $('#sous').textContent = !l.length ? 'Rien à acheter' : reste.length ? reste.length + (reste.length > 1 ? ' articles' : ' article') + ' à acheter' : 'Tout est acheté';
     $('#cats').innerHTML = '<button class="gros" id="plus">Ajouter un article</button>';
-    const carte = (c, rangeable) => {
+    const carte = c => {
       const n = esc(c.nom), detail = c.qte ? nb(c.qte) + ' ' + c.unite + (c.prix ? ' · ' + dh(c.qte * c.prix) : '') : '';
       return `<div class="carte course" data-nom="${n}"><button class="coche" role="checkbox" aria-checked="${estAchete(c)}" data-coche="${n}"><i>${estAchete(c) ? '✓' : ''}</i><span class="nom">${n}${detail ? `<small>${esc(detail)}</small>` : ''}</span></button>
-        <button class="outil" data-editer="${n}" aria-label="Modifier ${n}"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg></button>${rangeable ? `
-        <button class="outil" data-haut="${n}" aria-label="Mettre ${n} en haut"><svg viewBox="0 0 24 24"><path d="M5 4h14M12 20V9M7 13l5-5 5 5"/></svg></button>
-        <div class="outil poignee" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14"/></svg></div>` : ''}</div>`;
+        <button class="outil" data-editer="${n}" aria-label="Modifier ${n}"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg></button></div>`;
     };
     return (l.length ? '' : vide('La liste est vide', 'Touche « Ajouter un article » pour commencer.'))
       + (total ? `<div class="carte total"><div>Total estimé${sans ? `<br><small>${sans} sans quantité ou sans prix</small>` : ''}</div><b>${dh(total)}</b></div>` : '')
-      + '<div id="acheter">' + reste.map(c => carte(c, true)).join('') + '</div>'
-      + (pris.length ? `<h2 class="rayon">Déjà pris (${pris.length})</h2>` + pris.map(c => carte(c, false)).join('') + '<button class="lien" id="neuve">Effacer les articles déjà pris</button>' : '');
+      + '<div id="acheter">' + reste.map(c => carte(c)).join('') + '</div>'
+      + (pris.length ? `<h2 class="rayon">Déjà pris (${pris.length})</h2>` + pris.map(c => carte(c)).join('') + '<button class="lien" id="neuve">Effacer les articles déjà pris</button>' : '');
   }
 };
 const vide = (t, s) => `<div class="vide"><b>${t}</b>${s}</div>`;
@@ -392,8 +374,6 @@ document.addEventListener('click', e => {
   else if (b.dataset.coche) {
     const c = course(b.dataset.coche);
     coches[c.nom] = !estAchete(c); garder('coches', coches); dessiner(); synchroniser();
-  } else if (b.dataset.haut) {
-    const n = b.dataset.haut; classer([n, ...rangees().map(c => c.nom).filter(x => x !== n)]); $('#page').scrollTop = 0;
   } else if (b.dataset.editer) { const c = course(b.dataset.editer); form = { ...c, avant: c.nom }; info(''); dessiner(); $('#page').scrollTop = 0; }
   else if (b.id === 'plus') { form = { nom: '', qte: 0, unite: '', prix: 0 }; info(''); dessiner(); $('#page').scrollTop = 0; $('#fiche input').focus(); }
   else if (b.dataset.propose) {
@@ -446,31 +426,6 @@ document.addEventListener('submit', e => {
   if (!form.nom) return info('Indique le nom de l’article.', true);
   const { nom, unite, qte, prix, avant, ligne } = form;
   faire({ action: 'course', nom, unite, qte, prix, avant, ligne }, avant ? 'Article modifié.' : 'Article ajouté.').then(ok => { if (ok) { form = null; if (!avant) { delete coches[nom]; garder('coches', coches); } dessiner(); if (!avant) $('#page').scrollTop = 0; } });
-});
-// Déplacer une course : on glisse la poignée. Ce sont les voisins qui bougent, sinon le téléphone perdrait le doigt.
-document.addEventListener('pointerdown', e => {
-  const p = e.target.closest('.poignee'); if (!p || glisse) return;
-  e.preventDefault(); p.setPointerCapture(e.pointerId);
-  const el = p.closest('.course'); el.classList.add('glisse');
-  glisse = { el, id: e.pointerId, y: e.clientY, prise: e.clientY - el.getBoundingClientRect().top };
-  glisse.minuteur = setInterval(() => {
-    const m = $('#page'), r = m.getBoundingClientRect(), v = glisse.y < r.top + 60 ? -9 : glisse.y > r.bottom - 60 ? 9 : 0;
-    if (v) { m.scrollTop += v; deplacer(); }
-  }, 16);
-});
-function deplacer() {
-  const { el, y, prise } = glisse;
-  const place = () => { el.style.transform = ''; const d = y - prise - el.getBoundingClientRect().top; el.style.transform = `translateY(${d}px)`; return el.getBoundingClientRect(); };
-  let r = place(), v;
-  while ((v = el.previousElementSibling) && r.top < v.getBoundingClientRect().top + v.offsetHeight / 2) { el.after(v); r = place(); }
-  while ((v = el.nextElementSibling) && r.bottom > v.getBoundingClientRect().top + v.offsetHeight / 2) { el.before(v); r = place(); }
-}
-document.addEventListener('pointermove', e => { if (glisse?.id === e.pointerId) { glisse.y = e.clientY; deplacer(); } });
-for (const fin of ['pointerup', 'pointercancel']) document.addEventListener(fin, e => {
-  if (glisse?.id !== e.pointerId) return;
-  clearInterval(glisse.minuteur); glisse = null;
-  const noms = [...document.querySelectorAll('#acheter .course')].map(x => x.dataset.nom);
-  classer([...noms, ...rangees().map(c => c.nom).filter(n => !noms.includes(n))]);
 });
 // Au clavier : on touche le chiffre, l'ancien est remplacé par ce qu'on tape.
 document.addEventListener('focusin', e => {
