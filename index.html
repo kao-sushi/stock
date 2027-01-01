@@ -66,6 +66,11 @@ nav button:nth-child(1)[aria-selected=true]{border-color:var(--jaune)}nav button
 .poignee{touch-action:none;cursor:grab;margin-right:4px}.glisse{position:relative;z-index:2;background:#333336;box-shadow:0 8px 24px #000a}
 .total{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.total b{font-size:22px;color:var(--jaune);white-space:nowrap}
 .total small{color:var(--gris);font-size:14px}
+.propositions:empty{display:none}.propositions{margin:-4px 0 14px;border:1px solid #55555a;border-radius:12px;overflow:hidden}
+.propositions button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:50px;padding:9px 12px;background:#262628;color:#fff;border:0;font:inherit;text-align:left}
+.propositions button+button{border-top:1px solid var(--trait)}.propositions button:active{background:#3a3a3d}
+.propositions span{color:var(--jaune);font-size:14px;text-align:right}
+#cats>.gros{margin:4px 0 10px}
 label{display:block;color:var(--gris);font-size:15px;margin-bottom:12px}
 label input{display:block;width:100%;margin-top:5px;background:#262628;color:#fff;border:1px solid #55555a;border-radius:12px;padding:12px;font-size:17px;font-family:inherit;-webkit-user-select:text;user-select:text}
 textarea{width:100%;min-height:90px;background:var(--carte);color:#fff;border:1px solid var(--trait);border-radius:14px;padding:12px;font-size:16px;font-family:inherit;-webkit-user-select:text;user-select:text}
@@ -196,12 +201,20 @@ function synchroniser() {
     e => info(e.reseau ? 'Pas de connexion : ta liste est gardée et partira toute seule.' : e.message, !e.reseau));
 }
 const course = nom => donnees?.courses?.find(c => c.nom === nom);
-// Articles dans l'ordre choisi ; ceux ajoutés depuis viennent à la suite.
+// Articles dans l'ordre choisi ; ceux ajoutés depuis passent devant.
 function rangees() {
-  const rang = c => { const i = ordre ? ordre.indexOf(c.nom) : 0; return i < 0 ? 1e6 : i; };
+  const rang = c => { const i = ordre ? ordre.indexOf(c.nom) : 0; return i < 0 ? -1 : i; };
   return [...donnees.courses].sort((a, b) => rang(a) - rang(b));
 }
 function classer(noms) { ordre = noms; garder('ordre', ordre); dessiner(); synchroniser(); }
+const simple = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/gi, 'oe').toLowerCase().trim();
+// Propose les articles connus : d'abord ceux qui commencent par le texte, puis ceux dont un mot commence ainsi.
+function proposer(texte) {
+  const q = simple(texte); if (!q) return [];
+  const note = c => { const n = simple(c.nom); return n.startsWith(q) ? 0 : n.split(/[^a-z0-9]+/).some(m => m.startsWith(q)) ? 1 : 2; };
+  return (donnees.catalogue || []).map(c => [note(c), c]).filter(x => x[0] < 2)
+    .sort((a, b) => a[0] - b[0] || a[1].nom.localeCompare(b[1].nom, 'fr')).slice(0, 6).map(x => x[1]);
+}
 const estAchete = c => coches[c.nom] ?? c.achete;
 const dh = n => n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' DH';
 
@@ -278,7 +291,7 @@ const vues = {
     if (!l) { $('#sous').textContent = ''; return vide('Pas encore disponible', 'Le script du tableur doit être mis à jour.'); }
     if (form) {
       $('#sous').textContent = form.avant ? 'Modifier un article' : 'Ajouter un article';
-      return `<form class="carte" id="fiche"><label>Article<input name="nom" maxlength="80" value="${esc(form.nom)}" autocomplete="off"></label>
+      return `<form class="carte" id="fiche"><label>Article<input name="nom" maxlength="80" value="${esc(form.nom)}" autocomplete="off" autocorrect="off" spellcheck="false"></label><div class="propositions"></div>
         <label>Quantité ou poids (facultatif)<input name="qte" inputmode="decimal" maxlength="8" value="${form.qte ? afficher(form.qte) : ''}"></label>
         <label>Unité (kg, g, paquets, pièces…)<input name="unite" maxlength="40" value="${esc(form.unite)}" autocomplete="off"></label>
         <label>Prix par unité en DH (facultatif)<input name="prix" inputmode="decimal" maxlength="8" value="${form.prix ? afficher(form.prix) : ''}"></label>
@@ -288,8 +301,8 @@ const vues = {
     }
     const tous = rangees(), reste = tous.filter(c => !estAchete(c)), pris = tous.filter(estAchete);
     const total = reste.reduce((t, c) => t + c.qte * c.prix, 0), sans = reste.filter(c => !c.qte || !c.prix).length;
-    $('#sous').textContent = !l.length ? '' : reste.length ? reste.length + (reste.length > 1 ? ' articles' : ' article') + ' à acheter' : 'Tout est acheté';
-    $('#valider').innerHTML = '<button class="gros" id="plus">Ajouter un article</button>';
+    $('#sous').textContent = !l.length ? 'Rien à acheter' : reste.length ? reste.length + (reste.length > 1 ? ' articles' : ' article') + ' à acheter' : 'Tout est acheté';
+    $('#cats').innerHTML = '<button class="gros" id="plus">Ajouter un article</button>';
     const carte = (c, rangeable) => {
       const n = esc(c.nom), detail = c.qte ? nb(c.qte) + ' ' + c.unite + (c.prix ? ' · ' + dh(c.qte * c.prix) : '') : '';
       return `<div class="carte course" data-nom="${n}"><button class="coche" role="checkbox" aria-checked="${estAchete(c)}" data-coche="${n}"><i>${estAchete(c) ? '✓' : ''}</i><span class="nom">${n}${detail ? `<small>${esc(detail)}</small>` : ''}</span></button>
@@ -297,10 +310,10 @@ const vues = {
         <button class="outil" data-haut="${n}" aria-label="Mettre ${n} en haut"><svg viewBox="0 0 24 24"><path d="M5 4h14M12 20V9M7 13l5-5 5 5"/></svg></button>
         <div class="outil poignee" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14"/></svg></div>` : ''}</div>`;
     };
-    return (l.length ? '' : vide('La liste est vide', 'Ajoute ton premier article.'))
+    return (l.length ? '' : vide('La liste est vide', 'Touche « Ajouter un article » pour commencer.'))
       + (total ? `<div class="carte total"><div>Total estimé${sans ? `<br><small>${sans} sans quantité ou sans prix</small>` : ''}</div><b>${dh(total)}</b></div>` : '')
       + '<div id="acheter">' + reste.map(c => carte(c, true)).join('') + '</div>'
-      + (pris.length ? `<h2 class="rayon">Déjà pris (${pris.length})</h2>` + pris.map(c => carte(c, false)).join('') + '<button class="lien" id="neuve">Nouvelle liste (tout décocher)</button>' : '');
+      + (pris.length ? `<h2 class="rayon">Déjà pris (${pris.length})</h2>` + pris.map(c => carte(c, false)).join('') + '<button class="lien" id="neuve">Effacer les articles déjà pris</button>' : '');
   }
 };
 const vide = (t, s) => `<div class="vide"><b>${t}</b>${s}</div>`;
@@ -383,11 +396,19 @@ document.addEventListener('click', e => {
     const n = b.dataset.haut; classer([n, ...rangees().map(c => c.nom).filter(x => x !== n)]); $('#page').scrollTop = 0;
   } else if (b.dataset.editer) { const c = course(b.dataset.editer); form = { ...c, avant: c.nom }; info(''); dessiner(); $('#page').scrollTop = 0; }
   else if (b.id === 'plus') { form = { nom: '', qte: 0, unite: '', prix: 0 }; info(''); dessiner(); $('#page').scrollTop = 0; $('#fiche input').focus(); }
+  else if (b.dataset.propose) {
+    const c = donnees.catalogue.find(x => x.nom === b.dataset.propose), f = $('#fiche').elements;
+    f.nom.value = c.nom; f.unite.value = c.unite; f.prix.value = c.prix ? afficher(c.prix) : '';
+    $('.propositions').innerHTML = ''; f.qte.focus();
+  }
   else if (b.id === 'fermer') { form = null; info(''); dessiner(); }
   else if (b.id === 'retirer' || b.id === 'neuve') {
     if (!b.dataset.sur) { b.dataset.sur = 1; b.textContent = 'Appuie encore pour confirmer'; return; }
     if (b.id === 'retirer') { const f = form; form = null; faire({ action: 'retirerCourse', nom: f.avant, ligne: f.ligne }, 'Article retiré.'); }
-    else if (!occupe) { coches = {}; garder('coches', coches); faire({ action: 'nouvelleListe' }, 'Nouvelle liste prête.'); }
+    else if (!occupe) {
+      const noms = donnees.courses.filter(estAchete).map(c => c.nom);
+      faire({ action: 'viderPris', noms }, 'Articles déjà pris effacés.').then(ok => { if (ok) { noms.forEach(n => delete coches[n]); garder('coches', coches); dessiner(); } });
+    }
   }
   else if (b.dataset.wa) {
     const f = [...new Set(aCommander().map(a => a.fournisseur))][b.dataset.wa];
@@ -414,13 +435,17 @@ document.addEventListener('click', e => {
     faire({ action: 'livraison', id: sansCommande, lignes: l }, 'Stock mis à jour.', true).then(ok => { if (ok) { sansCommande = false; qtes = {}; dessiner(); } });
   }
 });
+document.addEventListener('input', e => {
+  if (e.target.name !== 'nom' || form?.avant) return;
+  $('.propositions').innerHTML = proposer(e.target.value).map(c => `<button type="button" data-propose="${esc(c.nom)}"><b>${esc(c.nom)}</b><span>${esc(c.prix ? dh(c.prix) + (c.unite ? ' / ' + c.unite : '') : c.unite)}</span></button>`).join('');
+});
 document.addEventListener('submit', e => {
   e.preventDefault();
   const v = Object.fromEntries(new FormData(e.target)), f = form;
   form = { ...f, nom: v.nom.trim(), unite: v.unite.trim(), qte: chiffres({ value: v.qte }), prix: chiffres({ value: v.prix }) };
   if (!form.nom) return info('Indique le nom de l’article.', true);
   const { nom, unite, qte, prix, avant, ligne } = form;
-  faire({ action: 'course', nom, unite, qte, prix, avant, ligne }, avant ? 'Article modifié.' : 'Article ajouté.').then(ok => { if (ok) { form = null; dessiner(); } });
+  faire({ action: 'course', nom, unite, qte, prix, avant, ligne }, avant ? 'Article modifié.' : 'Article ajouté.').then(ok => { if (ok) { form = null; if (!avant) { delete coches[nom]; garder('coches', coches); } dessiner(); if (!avant) $('#page').scrollTop = 0; } });
 });
 // Déplacer une course : on glisse la poignée. Ce sont les voisins qui bougent, sinon le téléphone perdrait le doigt.
 document.addEventListener('pointerdown', e => {
