@@ -281,7 +281,7 @@ const vues = {
         <label>Prix par unité en DH (facultatif)<input name="prix" inputmode="decimal" maxlength="8" value="${form.prix ? afficher(form.prix) : ''}"></label>
         <button class="gros" type="submit">${form.avant ? 'Enregistrer' : 'Ajouter à la liste'}</button>
         ${form.avant ? '<button class="gros sombre" type="button" id="retirer">Retirer de la liste</button>' : ''}
-        <button class="lien" type="button" id="fermer">Retour</button></form>`;
+        <button class="gros bleu" type="button" id="fermer" style="margin-top:36px">Retour</button></form>`;
     }
     const reste = l.filter(c => !estAchete(c)), pris = l.filter(estAchete);
     const total = reste.reduce((t, c) => t + c.qte * c.prix, 0), sans = reste.filter(c => !c.qte || !c.prix).length;
